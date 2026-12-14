@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>剩食店家共享地圖</title>
+
+    <!-- Leaflet 地圖套件 -->
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
+
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+
+      header {
+        background: #2e7d32;
+        color: white;
+        padding: 15px 20px;
+        font-size: 22px;
+        font-weight: bold;
+      }
+
+      .container {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+      }
+
+      #sidebar {
+        width: 320px;
+        padding: 15px;
+        background: #f9f9f9;
+        overflow-y: auto;
+        box-sizing: border-box;
+      }
+
+      #map {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .form-group {
+        margin-bottom: 12px;
+      }
+
+      label {
+        display: block;
+        margin-bottom: 5px;
+        font-weight: bold;
+      }
+
+      input,
+      textarea {
+        width: 100%;
+        padding: 8px;
+        box-sizing: border-box;
+      }
+
+      button {
+        width: 100%;
+        padding: 10px;
+        background: #2e7d32;
+        color: white;
+        border: none;
+        cursor: pointer;
+      }
+
+      button:hover {
+        background: #1b5e20;
+      }
+
+      .hint {
+        background: #e8f5e9;
+        padding: 10px;
+        font-size: 14px;
+      }
+
+      .store-item {
+        background: white;
+        border: 1px solid #ddd;
+        padding: 10px;
+        margin-bottom: 10px;
+        cursor: pointer;
+      }
+
+      .store-item h4 {
+        margin: 0 0 8px;
+        color: #2e7d32;
+      }
+
+      .store-item p {
+        margin: 4px 0;
+      }
+
+      @media (max-width: 768px) {
+        .container {
+          flex-direction: column;
+        }
+
+        #sidebar {
+          width: 100%;
+          height: 45%;
+        }
+
+        #map {
+          height: 55%;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <header>🍱 剩食店家共享地圖</header>
+
+    <div class="container">
+      <div id="sidebar">
+        <div class="hint">💡 點擊右側地圖，即可自動取得經緯度。</div>
+
+        <h3>新增店家</h3>
+
+        <form id="storeForm">
+          <div class="form-group">
+            <label>店家名稱</label>
+            <input type="text" id="name" required />
+          </div>
+
+          <div class="form-group">
+            <label>剩食內容與優惠時間</label>
+            <textarea
+              id="food_info"
+              rows="3"
+              placeholder="例如：20:30後便當一律50元"
+              required
+            ></textarea>
+          </div>
+
+          <div class="form-group">
+            <label>地址或地標說明</label>
+            <input type="text" id="address" required />
+          </div>
+
+          <div class="form-group">
+            <label>緯度 Latitude</label>
+            <input type="number" step="any" id="lat" required />
+          </div>
+
+          <div class="form-group">
+            <label>經度 Longitude</label>
+            <input type="number" step="any" id="lng" required />
+          </div>
+
+          <button type="submit">新增並分享店家</button>
+        </form>
+
+        <hr />
+
+        <h3>📍 最新回報列表</h3>
+        <div id="storeList"></div>
+      </div>
+
+      <div id="map"></div>
+    </div>
+
+    <!-- Leaflet JavaScript -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script>
+      // 初始化地圖
+      const map = L.map("map").setView([24.5601, 120.8214], 14);
+
+      // 使用 OpenStreetMap 圖資
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+      }).addTo(map);
+
+      let markersLayer = L.layerGroup().addTo(map);
+      let tempMarker = null;
+
+      // 點擊地圖取得經緯度
+      map.on("click", function (e) {
+        const lat = e.latlng.lat.toFixed(6);
+        const lng = e.latlng.lng.toFixed(6);
+
+        document.getElementById("lat").value = lat;
+        document.getElementById("lng").value = lng;
+
+        if (tempMarker) {
+          map.removeLayer(tempMarker);
+        }
+
+        tempMarker = L.marker([lat, lng]).addTo(map);
+
+        tempMarker.bindPopup("新店家預定位置").openPopup();
+      });
+
+      // 取得所有店家資料
+      async function loadStores() {
+        const res = await fetch("/api/stores");
+
+        if (!res.ok) {
+          alert("讀取店家資料失敗");
+          return;
+        }
+
+        const stores = await res.json();
+
+        markersLayer.clearLayers();
+
+        const listDiv = document.getElementById("storeList");
+        listDiv.innerHTML = "";
+
+        stores.forEach((store) => {
+          // 建立地圖標記
+          const marker = L.marker([store.lat, store.lng]).addTo(markersLayer);
+
+          // 使用 DOM 建立 Popup，避免直接插入使用者輸入的 HTML
+          const popup = document.createElement("div");
+
+          const title = document.createElement("b");
+          title.textContent = store.name;
+
+          const food = document.createElement("p");
+          food.textContent = "🍱 " + store.food_info;
+
+          const address = document.createElement("p");
+          address.textContent = "📍 " + store.address;
+
+          const time = document.createElement("small");
+          time.textContent = "更新時間：" + store.created_at;
+
+          popup.append(title, food, address, time);
+
+          marker.bindPopup(popup);
+
+          // 建立側邊欄店家列表
+          const item = document.createElement("div");
+          item.className = "store-item";
+
+          const h4 = document.createElement("h4");
+          h4.textContent = store.name;
+
+          const p1 = document.createElement("p");
+          p1.textContent = "🍱 " + store.food_info;
+
+          const p2 = document.createElement("p");
+          p2.textContent = "📍 " + store.address;
+
+          const small = document.createElement("small");
+          small.textContent = store.created_at;
+
+          item.append(h4, p1, p2, small);
+
+          // 點擊列表後移動到地圖位置
+          item.addEventListener("click", function () {
+            map.setView([store.lat, store.lng], 16);
+
+            marker.openPopup();
+          });
+
+          listDiv.appendChild(item);
+        });
+      }
+
+      // 新增店家資料
+      document
+        .getElementById("storeForm")
+        .addEventListener("submit", async function (e) {
+          e.preventDefault();
+
+          const data = {
+            name: document.getElementById("name").value,
+            food_info: document.getElementById("food_info").value,
+            address: document.getElementById("address").value,
+            lat: parseFloat(document.getElementById("lat").value),
+            lng: parseFloat(document.getElementById("lng").value),
+          };
+
+          try {
+            const res = await fetch("/api/stores", {
+              method: "POST",
+
+              headers: {
+                "Content-Type": "application/json",
+              },
+
+              body: JSON.stringify(data),
+            });
+
+            if (!res.ok) {
+              const result = await res.json();
+              alert(result.error || "新增失敗");
+              return;
+            }
+
+            alert("新增成功！");
+
+            document.getElementById("storeForm").reset();
+
+            if (tempMarker) {
+              map.removeLayer(tempMarker);
+              tempMarker = null;
+            }
+
+            loadStores();
+          } catch (error) {
+            alert("無法連接伺服器");
+          }
+        });
+
+      // 網頁開啟時讀取資料
+      loadStores();
+    </script>
+  </body>
+</html>

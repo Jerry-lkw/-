@@ -1,0 +1,22 @@
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Anaconda
+.conda/
+
+# SQLite database
+*.db
+
+# Environment variables
+.env
+
+# IDE
+.vscode/
+.idea/
